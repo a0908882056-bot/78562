@@ -4,13 +4,13 @@
 
 ## 本機啟動
 
-在此資料夾啟動任一靜態 HTTP 伺服器，然後以瀏覽器開啟該網址。範例：
+在 Windows 可直接執行 `啟動廁所地圖.bat`；它會在本機啟動 HTTP 伺服器並開啟網站。要停止伺服器，關閉縮小的伺服器視窗即可。也可手動啟動：
 
 ```powershell
 python -m http.server 8000
 ```
 
-網站需連線載入 Leaflet、OpenStreetMap 圖磚及 Google Fonts。地圖服務無法連線時，仍可使用廁所清單、搜尋、篩選及詳情。
+請使用 HTTP/HTTPS 網址，不要直接用 `file://` 開啟 `index.html`。OpenStreetMap 標準圖磚要求網頁請求帶有有效 Referer；直接開啟本機檔案無法提供此資訊。程式在 `file://` 模式會停止請求底圖並顯示啟動提示，避免 403 圖塊鋪滿畫面。HTTP/HTTPS 模式使用官方規範的 HTTPS 圖磚網址及可見授權標示。網站需連線載入 Leaflet、OpenStreetMap 圖磚及 Google Fonts；地圖服務無法連線時，仍可使用廁所清單、搜尋、篩選及詳情。
 
 ## 展示模式
 
