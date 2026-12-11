@@ -59,7 +59,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="firebase-config.js"></script>
-  <script>window.firebaseReady = new Promise(resolve => { window.firebaseReadyResolve = resolve; }); if (location.protocol !== 'file:' && window.FIREBASE_CONFIG?.apiKey) import('./firebase-client.js').catch(error => { console.error('Firebase 初始化失敗', error); window.firebaseReadyResolve(null); }); else window.firebaseReadyResolve(null);</script>
+  <script>window.firebaseReady = location.protocol !== 'file:' && window.FIREBASE_CONFIG?.apiKey ? import('./firebase-client.js').then(() => window.FirebaseBackend).catch(error => { console.error('Firebase 初始化失敗', error); return null; }) : Promise.resolve(null);</script>
   <script src="data-service.js"></script>
   <script src="app.js"></script>
 </body>

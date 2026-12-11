@@ -11,4 +11,3 @@ window.FirebaseBackend = {
   auth, db, google, authReady, signIn: () => signInWithPopup(auth, google), signOut: () => signOut(auth), onAuthStateChanged,
   collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, query, where, orderBy, limit, serverTimestamp
 };
-window.firebaseReadyResolve(window.FirebaseBackend);
