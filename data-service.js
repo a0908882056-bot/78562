@@ -38,7 +38,7 @@
     const fb=await (window.firebaseReady||Promise.resolve(null));
     if(!fb)return service;
     await fb.authReady;
-    const {db,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,query,where,orderBy,serverTimestamp}=fb;
+    const {db,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,query,where,orderBy,limit,serverTimestamp}=fb;
     const ref=name=>collection(db,name), idOf=x=>x.id;
     const plain=s=>{const v={...s};for(const k of ['createdAt','updatedAt','submittedAt','reviewedAt'])if(v[k]?.toDate)v[k]=v[k].toDate().toISOString();return v};
     const toilets=async()=>{const admin=await service.isAdmin();const s=await getDocs(admin?ref('toilets'):query(ref('toilets'),where('isActive','==',true)));return s.docs.map(d=>plain({id:d.id,...d.data()}))};
