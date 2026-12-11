@@ -1,30 +1,32 @@
 # 中央大學廁所地圖
 
-本資料夾包含依《中央大學廁所地圖－需求檢核與最終系統規格書 v1.0》製作的前端展示版本。
+依最終系統規格與 W14 後端簡報整合 Firebase 的靜態網站，部署於 GitHub Pages。前端採 HTML、CSS、JavaScript；Firebase Web SDK 使用模組化 CDN 載入，資料層集中在 `data-service.js`。
+
+## Firebase 專案
+
+- Firebase project: `project-3921162454877872824`
+- Firestore Standard：`(default)`，`asia-east1`
+- 前端 SDK 設定：`firebase-config.js`（Web API key 是用來識別專案的公開設定，資料安全由 Authentication 和 Firestore Rules 控制）
+- Firestore schema 與規則：`firestore.rules`
+- Firebase CLI 部署設定：`firebase.json`、`firestore.indexes.json`
+
+Firebase Authentication 的 Google 登入、GitHub Pages Authorized domain 與 Firestore 規則已在專案設定。管理員首次授權仍需在 Firebase Console 的 `admins` 集合新增文件：文件 ID 使用該帳號的 Firebase UID，欄位 `role` 設為字串 `admin`。使用者先在網站登入一次後，可在 Firebase Authentication 的 Users 清單查看 UID。`admins` 文件不允許由網站客戶端建立或修改。
+
+Firestore 規則是依目前網站欄位和操作設計的原型，已透過 Firebase Rules 編輯器發布。規則允許所有訪客讀取啟用中的廁所資料與匿名新增待審回報；回報內容只有管理員可以讀取。管理員可維護廁所、審核回報及新增稽核紀錄；不可由客戶端刪除資料或授予管理員角色。正式廣泛使用前請再次檢視規則並以實際權限情境驗證。
+
+## 資料與展示模式
+
+- `toilets/{id}`：地點、座標、設施、開放時間、啟用狀態與更新資料。
+- `reports/{id}`：訪客問題回報、狀態和管理員審核資訊。
+- `admins/{uid}`：僅 Firebase Console 維護的管理員角色。
+- `auditLogs/{id}`：管理操作的稽核紀錄。
+- 管理員第一次登入時，若 `toilets` 集合為空，網站會建立 10 筆明確標示為「模擬、非校方正式清冊」的展示資料。正式使用前應以管理端 CSV 匯入校方核實的清冊。
+- 在 `file://` 本機開啟或 Firebase 初始化失敗時，資料層回到 localStorage 展示模式；部署網站會連線 Firestore。地圖底圖使用 OpenStreetMap。
 
 ## 本機啟動
 
-在 Windows 可直接執行 `啟動廁所地圖.bat`；它會在本機啟動 HTTP 伺服器並開啟網站。要停止伺服器，關閉縮小的伺服器視窗即可。也可手動啟動：
+執行 `啟動廁所地圖.bat`，或在此目錄執行 `python -m http.server 8000`，再瀏覽 `http://localhost:8000`。Firebase Auth 僅允許已在 Firebase Authentication Authorized domains 登記的網域；本機 Google 登入需另外加入 `localhost`。
 
-```powershell
-python -m http.server 8000
-```
+## 後續驗收
 
-請使用 HTTP/HTTPS 網址，不要直接用 `file://` 開啟 `index.html`。OpenStreetMap 標準圖磚要求網頁請求帶有有效 Referer；直接開啟本機檔案無法提供此資訊。程式在 `file://` 模式會停止請求底圖並顯示啟動提示，避免 403 圖塊鋪滿畫面。HTTP/HTTPS 模式使用官方規範的 HTTPS 圖磚網址及可見授權標示。網站需連線載入 Leaflet、OpenStreetMap 圖磚及 Google Fonts；地圖服務無法連線時，仍可使用廁所清單、搜尋、篩選及詳情。
-
-## 展示模式
-
-- `index.html`、`styles.css`：頁面結構與響應式介面。
-- `app.js`：地圖、搜尋、篩選、詳情、回報及管理端操作。
-- `data-service.js`：模擬資料存取層，使用瀏覽器 `localStorage` 保存展示資料；後續可替換為 Firebase Authentication 與 Cloud Firestore adapter。
-- 首次開啟會載入 10 筆校園示意資料及 1 筆待審回報。這些不是校方清冊的正式資料。
-- 管理端登入按鈕使用模擬 Google 管理員，不會連接 Firebase 或 Google OAuth。
-- 一般使用者回報、資料維護、審核、稽核紀錄與 CSV 匯入均在本機瀏覽器模擬。
-
-## CSV 匯入欄位
-
-提供 `id,name,building,floor,latitude,longitude,accessible,genderNeutral,babyChanging,ostomate,bidet` 欄位範本。匯入前會檢查欄位、必填值、座標範圍及重複 ID；可空白 ID 由模擬資料層產生。週一至週五預設 07:00–22:00，週末預設休息，正式串接前應依校方清冊欄位映射及實際開放時間調整。
-
-## 測試
-
-已執行 JavaScript 語法檢查、`git diff --check`，並以桌面及 360px 手機寬度操作搜尋、AND 篩選、地圖／清單切換、詳情、回報、管理登入、審核、稽核紀錄、管理表單驗證與 CSV 負向檢核。資料儲存及帳號皆為模擬，Firebase 驗證、Rules 與正式校方資料驗收尚未包含在本階段。
+依 W14 流程，先由使用者操作並填寫學生操作測試清單；再依失敗項目修正、執行技術檢查並完成系統測試與驗收報告。校方正式清冊、首次管理員 UID、Console Authentication/Rules 設定尚須完成後才能進行端到端驗收。

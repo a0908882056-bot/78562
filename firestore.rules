@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Data model: toilets/{id} contains name/building/floor strings, numeric coordinates,
+    // facilities map, openingHours map, optional temporaryStatus map, isActive boolean,
+    // source/updatedBy strings, and createdAt/updatedAt timestamps.
+    // reports/{id} contains category, toiletId, optional location, details, status,
+    // submittedAt/reviewedAt timestamps, reviewedBy/reviewNote strings.
+    // admins/{uid} is provisioned only in Firebase Console and has role == 'admin'.
+    // auditLogs/{id} records administrative actions and changed fields.
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
+    }
+    function validFacilities(f) {
+      return f is map && f.keys().hasOnly(['accessible','genderNeutral','babyChanging','ostomate','bidet'])
+        && f.keys().hasAll(['accessible','genderNeutral','babyChanging','ostomate','bidet'])
+        && f.accessible is bool && f.genderNeutral is bool && f.babyChanging is bool
+        && f.ostomate is bool && f.bidet is bool;
+    }
+    function validHours(h) {
+      return h is map && h.keys().hasOnly(['mon','tue','wed','thu','fri','sat','sun'])
+        && h.keys().hasAll(['mon','tue','wed','thu','fri','sat','sun'])
+        && h.mon is list && h.mon.size() <= 4 && h.tue is list && h.tue.size() <= 4
+        && h.wed is list && h.wed.size() <= 4 && h.thu is list && h.thu.size() <= 4
+        && h.fri is list && h.fri.size() <= 4 && h.sat is list && h.sat.size() <= 4
+        && h.sun is list && h.sun.size() <= 4;
+    }
+    function validToilet(d) {
+      return d.keys().hasOnly(['name','building','floor','latitude','longitude','description','facilities','openingHours','temporaryStatus','isActive','source','createdAt','updatedAt','updatedBy'])
+        && d.keys().hasAll(['name','building','floor','latitude','longitude','facilities','isActive','source','createdAt','updatedAt','updatedBy'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.building is string && d.building.size() > 0 && d.building.size() <= 80
+        && d.floor is string && d.floor.size() <= 20
+        && d.latitude is number && d.latitude >= -90 && d.latitude <= 90
+        && d.longitude is number && d.longitude >= -180 && d.longitude <= 180
+        && validFacilities(d.facilities)
+        && (!('description' in d) || (d.description is string && d.description.size() <= 300))
+        && (!('openingHours' in d) || validHours(d.openingHours))
+        && (!('temporaryStatus' in d) || d.temporaryStatus == null || (d.temporaryStatus is map && d.temporaryStatus.keys().hasOnly(['closed','reason','startAt','endAt']) && d.temporaryStatus.closed is bool && d.temporaryStatus.reason is string && d.temporaryStatus.reason.size() <= 300))
+        && d.isActive is bool && d.source is string && d.source.size() <= 100
+        && d.createdAt is timestamp && d.updatedAt is timestamp && d.updatedBy is string && d.updatedBy.size() <= 160;
+    }
+    function validReport(d) {
+      return d.keys().hasOnly(['category','toiletId','location','details','status','submittedAt','reviewedAt','reviewedBy','reviewNote'])
+        && d.keys().hasAll(['category','toiletId','location','details','status','submittedAt','reviewedAt','reviewedBy','reviewNote'])
+        && d.category in ['location_error','temporary_closure','facility_error','missing_toilet']
+        && d.toiletId is string && d.toiletId.size() <= 120
+        && d.details is string && d.details.size() <= 500
+        && d.status in ['pending','approved','rejected'] && d.submittedAt is timestamp
+        && d.reviewedBy is string && d.reviewedBy.size() <= 160
+        && d.reviewNote is string && d.reviewNote.size() <= 500
+        && (d.location == null || (d.location is map && d.location.keys().hasOnly(['latitude','longitude']) && d.location.latitude is number && d.location.latitude >= -90 && d.location.latitude <= 90 && d.location.longitude is number && d.location.longitude >= -180 && d.location.longitude <= 180))
+        && (d.toiletId.size() > 0 || d.location != null);
+    }
+    match /toilets/{id} {
+      allow get, list: if isAdmin() || resource.data.isActive == true;
+      allow create: if isAdmin() && validToilet(request.resource.data);
+      allow update: if isAdmin() && validToilet(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+    match /reports/{id} {
+      allow create: if validReport(request.resource.data) && request.resource.data.status == 'pending'
+        && request.resource.data.reviewedAt == null && request.resource.data.reviewedBy == ''
+        && request.resource.data.reviewNote == '' && request.resource.data.submittedAt == request.time;
+      allow get, list: if isAdmin();
+      allow update: if isAdmin() && validReport(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy','reviewNote'])
+        && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected']
+        && request.resource.data.submittedAt == resource.data.submittedAt;
+      allow delete: if false;
+    }
+    match /auditLogs/{id} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['entityType','entityId','action','actorUid','actorEmail','createdAt','summary','changedFields'])
+        && request.resource.data.entityType in ['toilet','report']
+        && request.resource.data.entityId is string && request.resource.data.action is string
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail is string && request.resource.data.createdAt == request.time
+        && request.resource.data.summary is string && request.resource.data.summary.size() <= 240
+        && request.resource.data.changedFields is list && request.resource.data.changedFields.size() <= 30;
+      allow update, delete: if false;
+    }
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

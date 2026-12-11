@@ -1,4 +1,4 @@
-/* Replace this adapter with Firebase Auth + Cloud Firestore in the integration phase. */
+/* Data access adapter: local demo storage when offline, Firebase Auth + Cloud Firestore on hosted pages. */
 (() => {
   'use strict';
   const KEY='ncu-restroom-demo-v1';
@@ -34,4 +34,28 @@
     async resetDemo(){localStorage.removeItem(KEY);return read()}
   };
   window.RestroomData=service;
+  window.RestroomDataReady=(async()=>{
+    const fb=await (window.firebaseReady||Promise.resolve(null));
+    if(!fb)return service;
+    await fb.authReady;
+    const {db,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,query,where,orderBy,serverTimestamp}=fb;
+    const ref=name=>collection(db,name), idOf=x=>x.id;
+    const plain=s=>{const v={...s};for(const k of ['createdAt','updatedAt','submittedAt','reviewedAt'])if(v[k]?.toDate)v[k]=v[k].toDate().toISOString();return v};
+    const toilets=async()=>{const admin=await service.isAdmin();const s=await getDocs(admin?ref('toilets'):query(ref('toilets'),where('isActive','==',true)));return s.docs.map(d=>plain({id:d.id,...d.data()}))};
+    const audit=async(type,target,action,summary,fields=[])=>addDoc(ref('auditLogs'),{entityType:type,entityId:target,action,actorUid:fb.auth.currentUser.uid,actorEmail:fb.auth.currentUser.email||'',createdAt:serverTimestamp(),summary,changedFields:fields});
+    Object.assign(service,{
+      async getToilets(){return toilets()},
+      async isAdmin(user=fb.auth.currentUser){if(!user)return false;const s=await getDoc(doc(db,'admins',user.uid));return s.exists()&&s.data().role==='admin'},
+      async submitReport(p){const v={category:p.category,toiletId:p.toiletId||'',location:p.location||null,details:p.details||'',status:'pending',submittedAt:serverTimestamp(),reviewedAt:null,reviewedBy:'',reviewNote:''};const d=await addDoc(ref('reports'),v);return {id:d.id,...p,status:'pending',submittedAt:new Date().toISOString()}},
+      async getReports(){const s=await getDocs(query(ref('reports'),orderBy('submittedAt','desc'),limit(300)));return s.docs.map(d=>plain({id:d.id,...d.data()}))},
+      async getAuditLogs(){const s=await getDocs(query(ref('auditLogs'),orderBy('createdAt','desc'),limit(300)));return s.docs.map(d=>plain({id:d.id,...d.data()}))},
+      async saveToilet(input){const id=input.id||`toilet-${Date.now().toString(36)}`,old=await getDoc(doc(db,'toilets',id)),now=serverTimestamp(),data={...input,id:undefined,createdAt:old.exists()?old.data().createdAt:now,updatedAt:now,updatedBy:fb.auth.currentUser.email||fb.auth.currentUser.uid,source:input.source||'校園廁所地圖管理端',isActive:true};delete data.id;await setDoc(doc(db,'toilets',id),data,{merge:true});await audit('toilet',id,old.exists()?'update':'create',`${old.exists()?'更新':'新增'}廁所：${input.name}`,Object.keys(input));return {id,...input,updatedAt:new Date().toISOString()}},
+      async deactivateToilet(id){await updateDoc(doc(db,'toilets',id),{isActive:false,updatedAt:serverTimestamp(),updatedBy:fb.auth.currentUser.email||fb.auth.currentUser.uid});await audit('toilet',id,'deactivate',`停用廁所：${id}`,['isActive']);return true},
+      async importToilets(items){for(const item of items)await service.saveToilet({...item,source:'CSV 匯入'});return items.length},
+      async reviewReport(id,status,note){const rref=doc(db,'reports',id),s=await getDoc(rref);if(!s.exists())return false;const r=s.data(),now=serverTimestamp();await updateDoc(rref,{status,reviewNote:note||'',reviewedAt:now,reviewedBy:fb.auth.currentUser.email||fb.auth.currentUser.uid});if(status==='approved'&&r.toiletId){const tr=doc(db,'toilets',r.toiletId),t=await getDoc(tr);if(t.exists()){const data={updatedAt:now,updatedBy:fb.auth.currentUser.email||fb.auth.currentUser.uid};if(r.category==='temporary_closure')data.temporaryStatus={closed:true,reason:r.details||'依回報暫停開放',startAt:new Date().toISOString(),endAt:new Date(Date.now()+86400000).toISOString()};if(r.category==='location_error'&&r.location){data.latitude=r.location.latitude;data.longitude=r.location.longitude}await updateDoc(tr,data)}}await audit('report',id,status==='approved'?'approve':'reject',`${status==='approved'?'核准':'駁回'}回報：${r.category}`,['status','reviewNote']);return true},
+      async seedIfEmpty(){const s=await getDocs(query(ref('toilets'),limit(1)));if(s.empty){for(const t of createSeed().toilets)await service.saveToilet({...t,id:t.id,source:'課程展示資料（模擬，非校方正式清冊）'})}return s.empty}
+    });
+    document.querySelector('#backendMode').innerHTML='<span></span>Firebase・Firestore 資料';
+    return service;
+  })();
 })();
